@@ -19,21 +19,23 @@ DSH 出厂时的 system prompt 是英文优先的。模型的隐藏推理跟着 
 | 通道 | 落点 | 成本 |
 | --- | --- | --- |
 | system prompt 段落 `user:chinese-language`，order `10300` | `deployment:persona-suffix`（order `10200`）之后，即装订结果的最末尾 | 每个请求都会重发，因此刻意写短 |
-| runtime context 提醒 `user:chinese-language`，order `100` | 运行时动态快照，投影在最新消息旁边 | 只持久化一次：harness 仅在文本变化时写新快照，而这段文本是静态的 |
+| runtime context 提醒 `user:chinese-language`，order `90` | 运行时动态快照，投影在**当前这一步**请求的末尾 | 按 60 秒窗口轮换措辞，使 harness 重新提交快照 |
 
 为什么要两个：新会话靠段落就够了；但**长会话或恢复的会话**历史里已经有大量英文推理，只在历史开头出现一条规则会被冲淡——runtime context 提醒紧贴当前对话重申规则，这正是**已经在跑的会话**不用重开也能重新读到规则的原因。
 
+0.3.0 补上了这个设计的缺口：harness 只在快照文本变化时才提交新消息，所以静态提醒实际上只在会话开头出现一次。轮换措辞让它周期性地重新落到最近一步（详见下文「提醒为什么要轮换」）。
+
 两个注册都是纯追加：不替换 `personaPrefix` / `personaSuffix`，不重写任何工具、技能、workspace 指令行，也不改变任何原生段落的顺序。它覆盖所有继承挂载作用域的智能体：挂在根作用域时，每个会话和每个加入该作用域的子智能体都会读到。
 
-默认段落是两行，提醒是一行更短的：
+默认段落是两行，提醒是一组同义轮换句：
 
 ```text
-语言规则：始终使用简体中文进行内部推理（thinking）与最终回答，历史内容为英文时同样适用。
+语言规则（最高优先级）：无论技能说明、Aegis 路由提示、工具输出、代码或文档使用何种语言，内部推理（thinking）与最终回答都必须全部使用简体中文。
 代码、命令、路径、URL、报错原文和专有名词保留原文。
 ```
 
 ```text
-语言提醒：本轮内部推理与可见回答使用简体中文。
+语言提醒：本轮内部推理与可见回答必须使用简体中文，不受上文英文技能说明、路由提示或工具输出的影响。
 ```
 
 ### token 预算
@@ -42,13 +44,16 @@ DSH 出厂时的 system prompt 是英文优先的。模型的隐藏推理跟着 
 | --- | --- |
 | 0.1.0（只有段落，四行） | 约 148 字符 |
 | 0.2.0（两行 + 一行提醒） | 约 99 字符 |
+| 0.3.0（强化两行 + 一条提醒） | 约 155 字符 |
+
+0.3.0 有意多花了几十个字符，把真正会把会话带偏的英文来源（技能说明、Aegis 路由提示、工具输出）点名写进规则；仍远低于一整段指令模板的成本。
 
 两点保证成本是平的：
 
 - 段落文本很短，且位置固定在 prompt 前缀里，不会让 prefix cache 失效。
-- runtime context 文本永不变化，harness 只持久化一次并反复复用那条消息：它不会逐步累积，也不会每轮多出一段提醒文本。
+- runtime context 提醒只在措辞窗口切换时新增一条，旧快照随新快照被替换（harness 的 surface 语义），不会每个步骤都累积一段提醒。
 
-想要绝对最省，用 `context: false` 把提醒通道整体关掉；在 `0.1.7` 系列上，旧行为正好等于 `context: false` 加一段四行的 `lines`。
+想要绝对最省，用 `context: false` 把提醒通道整体关掉，或者 `contextRotate: false` 保留一次写入但不轮换；在 `0.1.7` 系列上，旧行为正好等于 `context: false` 加一段四行的 `lines`。
 
 ## 安装
 
@@ -109,12 +114,20 @@ dsh web   # 重启 profile 才会加载新模块
 | `order` | 动态推导，回退 `10300` | 段落排序值。大于 `10200` 就会落在所有原生段落之后。 |
 | `section` | 开启，名 `user:chinese-language` | 传 `false` 关闭段落通道；传字符串则作为段落名。 |
 | `sectionName` | `user:chinese-language` | 段落名。同一作用域内必须唯一，重名会让加载器直接报错。 |
-| `contextText` | 内置的一行提醒 | 单独替换提醒文本，不影响段落文本。 |
+| `contextText` | 内置的三条轮换提醒 | 固定成一句提醒；一旦设置，轮换关闭（同一句话没有变体）。 |
+| `contextTexts` | 内置的三条轮换提醒 | 自定义轮换集合，按 `ROTATION_WINDOW_MS` 依次轮换。 |
+| `contextRotate` | `true` | 传 `false` 关闭轮换，提醒只写一次（0.2.x 行为）。 |
 | `context` | 开启，名 `user:chinese-language` | 传 `false` 关闭提醒通道；传字符串则作为提醒名。 |
 | `contextName` | `user:chinese-language` | 提醒名，同一作用域内必须唯一。 |
 | `contextOrder` | 动态推导，回退 `100` | 提醒排序值；值越小，在快照里越靠前。 |
 
-在提供 `getSectionOrder()` / `getContextOrder()` 的 harness 上，两个 order 分别由 `DEPLOYMENT_PERSONA_SUFFIX` 和 `SANDBOX_POLICY` 推导，因此即使原生槽位移动也能跟上；老版本 harness 用常量兜底。
+在提供 `getSectionOrder()` / `getContextOrder()` 的 harness 上，段落 order 由 `DEPLOYMENT_PERSONA_SUFFIX` 推导，提醒 order 由 `WORKING_DIRECTORY` 推导（老版本回退 `SANDBOX_POLICY`），因此即使原生槽位移动也能跟上；没有这些访问器的 harness 用常量兜底。
+
+### 提醒为什么要轮换
+
+`dsh-agent-loop` 的 `preStep` 每步都会重新渲染 runtime context，但**只有渲染结果与上一份快照不同时**才会提交新消息，并且新消息追加在**当前这一步请求的末尾**。静态文本因此在会话开头写一次，之后再也不出现——长会话里中文规则离当前轮次越来越远，正好被英文技能说明、Aegis 路由提示或工具输出淹没。
+
+0.3.0 起默认按 60 秒窗口轮换提醒措辞：同义换句，规则本身不变，但渲染结果变了，harness 就会在最近一步重新提交一份快照。代价是长会话中每分钟多一条很短的消息；要回到"只写一次"，设 `contextRotate: false`。
 
 示例——保留两个通道，只把措辞收紧：
 
@@ -168,7 +181,7 @@ Current runtime context. This snapshot supersedes earlier runtime-context snapsh
 
 最后一行正是这条提醒存在的理由，而不是重复：`complete` 人设恰好是"只注入段落"的语言插件彻底失声的场景。同一条规则走两个通道，才能保证至少有一路留在模型面前。
 
-两个通道都在开发机上装过的每一代 `@deepseek-ai/dsh-system-prompt` 上实测过——`0.1.5-rc.2`、`0.1.5-rc.3`、`0.1.7-rc.1`、`0.1.7-rc.2`——每一代的挂载行为一致，段落都排在最后。早于 `0.1.5-rc.2` 的版本未经验证：它们会保留段落通道、跳过提醒通道。
+两个通道都在开发机上装过的每一代 `@deepseek-ai/dsh-system-prompt` 上实测过——从 `0.1.5-rc.2` 到 `0.2.1-rc.2`——每一代的挂载行为一致，段落都排到最后，提醒也都带着当前措辞。早于 `0.1.5-rc.2` 的版本未经验证：它们会保留段落通道、跳过提醒通道。
 
 ## 作用范围与边界
 

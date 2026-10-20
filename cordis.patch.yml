@@ -14,9 +14,11 @@
 #
 #   * a system-prompt section after `deployment:persona-suffix` (order 10300),
 #     which is resent with every request and therefore kept short;
-#   * a runtime-context reminder (order 100), which the harness persists once
-#     and keeps next to the live conversation, so long or resumed sessions see
-#     the rule near the current turn instead of only at session start.
+#   * a runtime-context reminder (order 90), whose wording rotates on a
+#     60-second window. The harness commits a snapshot only when its rendered
+#     text changed, so the rotation is what keeps re-placing the rule next to
+#     the current step in a long or resumed session instead of only at session
+#     start. Set `contextRotate: false` to write it once instead.
 #
 # To tune the rule, add `config` to the inserted row (or override this row by
 # `id` from the profile's own cordis.patch.yml with a later layer):

@@ -1,7 +1,7 @@
 {
   "name": "dsh-chinese-language",
-  "version": "0.2.0",
-  "description": "DeepSeek Harness plugin: keep agents reasoning and answering in Simplified Chinese with a token-lean system-prompt section plus a one-line runtime-context reminder that also reaches long or resumed sessions.",
+  "version": "0.3.0",
+  "description": "DeepSeek Harness plugin: keep agents reasoning and answering in Simplified Chinese with a token-lean system-prompt section plus a rotating runtime-context reminder that keeps landing next to the live turn in long or resumed sessions.",
   "type": "module",
   "main": "lib/index.js",
   "exports": {

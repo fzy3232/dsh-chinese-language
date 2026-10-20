@@ -38,10 +38,15 @@ function installedReleases() {
 		} catch {
 			continue;
 		}
-		const found = entries.filter((name) => name.startsWith("@deepseek-ai+dsh-system-prompt@0.1."));
+		const found = entries.filter((name) => /^@deepseek-ai\+dsh-system-prompt@0\.[12]\./.test(name));
 		if (found.length > 0) return found.map((entry) => ({ entry, root: join(store, entry, "node_modules", "@deepseek-ai") }));
 	}
 	return [];
+}
+
+/** Whether a rendered snapshot carries the language reminder, whatever its wording. */
+function hasReminder(snapshot) {
+	return snapshot.includes("语言提醒：") && snapshot.includes("简体中文");
 }
 
 suite("real harness: the section lands last and the reminder reaches the runtime context", async () => {
@@ -50,8 +55,8 @@ suite("real harness: the section lands last and the reminder reaches the runtime
 	await ctx.plugin(plugin, {});
 	const assembly = await ctx.systemPrompt.assemble({});
 	assert.equal(assembly.sections.at(-1).name, plugin.DEFAULT_SECTION_NAME);
-	assert.ok(harness.renderPrompt(assembly).includes("语言规则："));
-	assert.ok(harness.renderContextSnapshot(assembly).includes(plugin.DEFAULT_CONTEXT_TEXT));
+	assert.ok(harness.renderPrompt(assembly).includes("语言规则"));
+	assert.ok(hasReminder(harness.renderContextSnapshot(assembly)));
 });
 
 suite("real harness: a complete preset section takes over the prompt but not the reminder", async () => {
@@ -66,8 +71,8 @@ suite("real harness: a complete preset section takes over the prompt but not the
 	});
 	const assembly = await ctx.systemPrompt.assemble({});
 	assert.deepEqual(assembly.sections.map((section) => section.name), ["preset:persona"]);
-	assert.ok(!harness.renderPrompt(assembly).includes("语言规则："));
-	assert.ok(harness.renderContextSnapshot(assembly).includes(plugin.DEFAULT_CONTEXT_TEXT));
+	assert.ok(!harness.renderPrompt(assembly).includes("语言规则"));
+	assert.ok(hasReminder(harness.renderContextSnapshot(assembly)));
 });
 
 suite("real harness: suppressing runtime context leaves the section channel", async () => {
@@ -79,7 +84,7 @@ suite("real harness: suppressing runtime context leaves the section channel", as
 	await ctx.plugin(plugin, {});
 	const assembly = await ctx.systemPrompt.assemble({});
 	assert.equal(harness.renderContextSnapshot(assembly), "");
-	assert.ok(harness.renderPrompt(assembly).includes("语言规则："));
+	assert.ok(harness.renderPrompt(assembly).includes("语言规则"));
 });
 
 suite("real harness: every installed release still mounts both channels", async (t) => {
@@ -97,9 +102,9 @@ suite("real harness: every installed release still mounts both channels", async 
 		const assembly = await ctx.systemPrompt.assemble({});
 		const label = entry.match(/dsh-system-prompt@([^_]+)/)?.[1] ?? entry;
 		assert.equal(assembly.sections.at(-1).name, plugin.DEFAULT_SECTION_NAME, `${label}: section not last`);
-		assert.ok(release.renderPrompt(assembly).includes("语言规则："), `${label}: section channel lost`);
+		assert.ok(release.renderPrompt(assembly).includes("语言规则"), `${label}: section channel lost`);
 		assert.ok(
-			release.renderContextSnapshot(assembly).includes(plugin.DEFAULT_CONTEXT_TEXT),
+			hasReminder(release.renderContextSnapshot(assembly)),
 			`${label}: reminder channel lost`
 		);
 	}

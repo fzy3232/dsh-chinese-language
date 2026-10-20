@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.3.0
+
+- **The reminder now reaches the live turn.** `dsh-agent-loop` re-renders the
+  runtime context every step but commits a new message only when the rendered
+  text changed, so the 0.2.0 reminder was written once at session start and
+  never reappeared. In a long session it sat behind dozens of English tool
+  results, skill descriptions and routing notices — the rule was present but
+  out of reach, which is exactly how a session drifts back to English. The
+  plugin now rotates the reminder wording on a 60-second window; the harness
+  then re-commits a snapshot at the end of the current step's request.
+- Strengthen the default text. The section now names the English sources that
+  actually pull a session off-language (skill instructions, the Aegis routing
+  notice, tool output, code, docs) and states that reasoning and answer stay in
+  Simplified Chinese regardless.
+- Place the reminder ahead of every environment fact. The derived context order
+  now follows `WORKING_DIRECTORY` (falling back to `SANDBOX_POLICY`), so it no
+  longer collides with the `WORKING_DIRECTORY` slot at 100 on 0.2.x harnesses.
+- New configuration: `contextTexts` (custom rotation set), `contextText` now
+  pins one wording and turns rotation off, `contextRotate: false` restores the
+  0.2.x single-write behavior.
+- Verified against `@deepseek-ai/dsh-system-prompt` `0.1.5-rc.2` through
+  `0.2.1-rc.2`; both channels mount on each and the section stays last. The
+  integration suite now also walks the 0.2.x releases.
+
 ## 0.2.0
 
 - Register the rule as a **runtime-context contribution** as well as a

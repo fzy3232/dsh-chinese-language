@@ -19,21 +19,23 @@ The plugin registers one rule through **two channels** with different token prof
 | Channel | Where it lands | Cost |
 | --- | --- | --- |
 | System-prompt section `user:chinese-language`, order `10300` | after `deployment:persona-suffix` (order `10200`), i.e. the very end of the assembled system prompt | Resent with every request; kept short for that reason |
-| Runtime-context reminder `user:chinese-language`, order `100` | the dynamic-context snapshot the harness projects next to the newest messages | Persisted once and retained: the harness writes a new snapshot only when the text changes, and this text is static |
+| Runtime-context reminder `user:chinese-language`, order `90` | the dynamic-context snapshot the harness projects at the end of the **current step's** request | Re-committed on a 60-second wording window so it keeps landing next to the live turn |
 
 Why both: a fresh session is covered by the section alone. A long or resumed session carries a history full of English reasoning, where a single rule at the head of that history loses influence — the runtime-context reminder restates it next to the live conversation, which is what makes an **already-running session** pick the rule up without being restarted.
 
+0.3.0 closes a gap in that design: the harness commits a snapshot only when its rendered text changed, so a static reminder was in practice written once at the start of a session. Rotating the wording makes it land near the current step again (see "Why the reminder rotates" below).
+
 Both registrations are purely additive: the plugin never replaces `personaPrefix` / `personaSuffix`, never rewrites a tool, skill, or workspace-instruction row, and never reorders a first-party section. It covers every agent that inherits the mounting scope, so a root mount reaches every session and every subagent that joins it.
 
-The default section is two lines, and the reminder is one shorter line:
+The default section is two lines, and the reminder is a set of rotating equivalent sentences:
 
 ```text
-语言规则：始终使用简体中文进行内部推理（thinking）与最终回答，历史内容为英文时同样适用。
+语言规则（最高优先级）：无论技能说明、Aegis 路由提示、工具输出、代码或文档使用何种语言，内部推理（thinking）与最终回答都必须全部使用简体中文。
 代码、命令、路径、URL、报错原文和专有名词保留原文。
 ```
 
 ```text
-语言提醒：本轮内部推理与可见回答使用简体中文。
+语言提醒：本轮内部推理与可见回答必须使用简体中文，不受上文英文技能说明、路由提示或工具输出的影响。
 ```
 
 ### Token budget
@@ -42,13 +44,16 @@ The default section is two lines, and the reminder is one shorter line:
 | --- | --- |
 | 0.1.0 (section only, four lines) | ~148 characters |
 | 0.2.0 (two lines + one reminder line) | ~99 characters |
+| 0.3.0 (strengthened lines + one reminder) | ~155 characters |
 
-Two properties keep the cost flat:
+0.3.0 deliberately spends a few dozen more characters naming the English sources that actually pull a session off-language (skill instructions, the Aegis routing notice, tool output); it is still far cheaper than a full instruction block.
+
+Two properties keep the cost low:
 
 - The section text is short, and it sits at a stable position inside the prompt prefix, so it does not invalidate the prefix cache.
-- The runtime-context text never changes, so the harness persists it once and keeps reusing that message. It does not accumulate per step, and it adds no per-turn reminder text.
+- The reminder is committed only when the wording window flips; the previous snapshot is replaced by the new one (the harness's surface semantics), so a session does not accumulate one reminder per step.
 
-Turn the reminder off entirely with `context: false` if you want the absolute minimum; on the `0.1.7` line the old behavior is exactly `context: false` plus a four-line `lines` list.
+Turn the reminder off entirely with `context: false` if you want the absolute minimum, or set `contextRotate: false` to keep the single early write; on the `0.1.7` line the old behavior is exactly `context: false` plus a four-line `lines` list.
 
 ## Install
 
@@ -109,12 +114,20 @@ Every field is optional. Unknown keys are ignored, and an unusable value falls b
 | `order` | derived, else `10300` | Section sort order. Anything above `10200` lands after the first-party sections. |
 | `section` | enabled, named `user:chinese-language` | Either `false` to skip the section channel, or a string naming it. |
 | `sectionName` | `user:chinese-language` | Section name. Must stay unique within the scope; a duplicate name throws. |
-| `contextText` | the one-line reminder | Replaces the reminder text without touching the section text. |
+| `contextText` | the three rotating reminders | Pins one reminder; setting it turns rotation off (one sentence has no variants). |
+| `contextTexts` | the three rotating reminders | A custom rotation set, cycled by `ROTATION_WINDOW_MS`. |
+| `contextRotate` | `true` | `false` disables rotation and writes the reminder once (0.2.x behavior). |
 | `context` | enabled, named `user:chinese-language` | Either `false` to skip the reminder, or a string naming it. |
 | `contextName` | `user:chinese-language` | Reminder name, unique within the scope. |
 | `contextOrder` | derived, else `100` | Reminder sort order; lower values print earlier in the snapshot. |
 
-On harnesses that expose `getSectionOrder()` / `getContextOrder()`, the two orders are derived from `DEPLOYMENT_PERSONA_SUFFIX` and `SANDBOX_POLICY`, so they still track the registry if those slots move. Older harnesses use the constants.
+On harnesses that expose `getSectionOrder()` / `getContextOrder()`, the section order is derived from `DEPLOYMENT_PERSONA_SUFFIX` and the reminder order from `WORKING_DIRECTORY` (falling back to `SANDBOX_POLICY`), so both still track the registry if those slots move. Harnesses without the accessors use the constants.
+
+### Why the reminder rotates
+
+`dsh-agent-loop` re-renders the runtime context on every `preStep`, but it commits a new message only when the rendered text differs from the snapshot it already retained, and that message is appended at the end of **that step's** request. A static reminder is therefore written once at the start of a session and never appears again — in a long session the rule drifts thousands of tokens behind the live turn, exactly where an English skill description, the Aegis routing notice, or a tool result drowns it out.
+
+Since 0.3.0 the reminder wording rotates on a 60-second window: the same rule in different words, so the rendered text changes and the harness re-commits a fresh snapshot next to the current step. The cost is one very short message per minute in a long session; set `contextRotate: false` to go back to a single write.
 
 Example, keeping both channels but tightening the wording:
 
@@ -168,7 +181,7 @@ The two channels degrade independently. The rule never disappears because one of
 
 The last row is the reason the reminder exists rather than being a duplicate: a `complete` persona is exactly the case where a section-only language plugin goes silent. Registering one rule through both channels keeps at least one of them in front of the model.
 
-Both channels were exercised against every `@deepseek-ai/dsh-system-prompt` release installed on the development machine — `0.1.5-rc.2`, `0.1.5-rc.3`, `0.1.7-rc.1` and `0.1.7-rc.2` — and mount identically on each, with the section staying last. Releases older than `0.1.5-rc.2` are untested; they keep the section channel and skip the reminder.
+Both channels were exercised against every `@deepseek-ai/dsh-system-prompt` release installed on the development machine — `0.1.5-rc.2` through `0.2.1-rc.2` — and mount identically on each, with the section staying last and the reminder carrying the current wording. Releases older than `0.1.5-rc.2` are untested; they keep the section channel and skip the reminder.
 
 ## Scope and limits
 
