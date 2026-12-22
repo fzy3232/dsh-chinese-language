@@ -1,5 +1,50 @@
 # Changelog
 
+## 0.4.0
+
+- **New default channel: a per-step reminder through `agent/pre-step`.**
+  `dsh-agent-loop` dispatches an `agent/pre-step` waterfall on every model
+  step and appends the returned messages to that step's admitted messages. The
+  plugin now subscribes with `{ prepend: true }`, awaits `next()`, and appends
+  one compact `<system-reminder>` user message (`~43` characters) to the end of
+  `messages`. The reminder is therefore re-read on every step, next to the live
+  turn, instead of only when a runtime-context snapshot happens to change. It
+  passes `reject` decisions and aborted steps through untouched.
+- The reminder message carries `source.kind = "chinese-language"`,
+  `form = "snapshot"`, and `sections = [{ name, text }]`, mirroring the
+  harness's own `latest-reminder` attribution. New config keys: `reminder`
+  (`false` disables, a string names it), `reminderName`, `reminderText`, and
+  `reminderEvery` (`"step"` default; `"turn"` only reminds steps that carry a
+  real user message).
+- **Runtime-context rotation is now opt-in** (`contextRotate` defaults to
+  `false`). The previous release rotated by default; each new wording appends
+  a whole new runtime-context snapshot to history, and the old snapshot is not
+  replaced. The static default writes once, and the cheap per-step message
+  keeps the rule current instead.
+- Runtime-context order is derived from the highest known context slot in the
+  live registry (`PLUGIN_CLIS` 220 on 0.3.x, so `320`), falling back to `1000`
+  when the accessor is absent. The old code derived it from `WORKING_DIRECTORY`
+  (falling back to `SANDBOX_POLICY`), which put it before the environment
+  facts. The contribution is now `required: true`, so it survives a suppressed
+  optional runtime context, and both section and context register with
+  `interpolate: false` so `{{...}}` in text is kept literal.
+- Reminder text is escaped so `</system-reminder>` cannot close the block
+  early; `reminderEvery: "turn"` empties to no reminder when the step carries
+  no `source.kind === "user"` message.
+- Integration suite rewritten for DSH 0.3:
+  `test/integration.test.mjs` imports `@deepseek-ai/dsh-system-prompt`,
+  `@deepseek-ai/cordis`, stubs the `sessionProjections` service 0.3 injects,
+  and checks the real `assemble()` output plus a real `agent/pre-step`
+  waterfall. The old `test/rc2-integration.test.mjs` (0.1.x–0.2.x) was
+  removed. The new suite walks every `0.x` `dsh-system-prompt` release in the
+  profile's pnpm store.
+- Verified on the development machine's DSH `0.3.0-rc.4`:
+  `node --test test/` passes all suites (contract, manifest, and the real
+  harness integration including `assemble()`, `complete` persona, suppressed
+  runtime context, and the per-step waterfall).
+- Also register the bundle-checkout convenience: `.gitignore` now ignores the
+  `node_modules` symlink itself.
+
 ## 0.3.0
 
 - **The reminder now reaches the live turn.** `dsh-agent-loop` re-renders the

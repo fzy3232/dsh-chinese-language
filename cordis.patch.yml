@@ -10,15 +10,20 @@
 # to the bundle stack. Profile boot then merges this patch, which is a single
 # `insert` of the plugin row. No profile file needs editing by hand.
 #
-# The row registers two channels from one rule:
+# The row registers three channels from one rule:
 #
 #   * a system-prompt section after `deployment:persona-suffix` (order 10300),
 #     which is resent with every request and therefore kept short;
-#   * a runtime-context reminder (order 90), whose wording rotates on a
-#     60-second window. The harness commits a snapshot only when its rendered
-#     text changed, so the rotation is what keeps re-placing the rule next to
-#     the current step in a long or resumed session instead of only at session
-#     start. Set `contextRotate: false` to write it once instead.
+#   * a required runtime-context contribution (order derived above the highest
+#     known context slot; 320 on 0.3.x), static by default. Set
+#     `contextRotate: true` to rotate its wording on a 60-second window; every
+#     flip commits another full runtime-context snapshot to history;
+#   * a per-step reminder: the plugin subscribes to `agent/pre-step` with
+#     `prepend: true`, awaits `next()`, and appends one compact
+#     `<system-reminder>` user message to that step's admitted messages. This
+#     is the channel that keeps the rule next to the live turn on every model
+#     step. Set `reminderEvery: "turn"` to remind only on steps that carry a
+#     real user message, or `reminder: false` to turn it off.
 #
 # To tune the rule, add `config` to the inserted row (or override this row by
 # `id` from the profile's own cordis.patch.yml with a later layer):
@@ -30,12 +35,13 @@
 #           lines:
 #             - 始终使用简体中文回答。
 #           contextText: 提醒：用简体中文。
-#           context: true
+#           reminderText: 用简体中文思考和回答。
+#           reminderEvery: turn
 #
 # Turn the runtime-context channel off with `context: false`; turn the
-# system-prompt section off with `section: false`. A patch replaces the targeted
-# row's whole `config`, so restate every key the row needs whenever an override
-# adds one.
+# system-prompt section off with `section: false`; turn the per-step reminder
+# off with `reminder: false`. A patch replaces the targeted row's whole
+# `config`, so restate every key the row needs whenever an override adds one.
 - insert:
     - id: dsh-chinese-language
       name: dsh-chinese-language
