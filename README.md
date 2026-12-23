@@ -1,6 +1,6 @@
 # dsh-chinese-language
 
-Make a DeepSeek Harness (`dsh`) agent think and answer in Simplified Chinese — through a token-lean system-prompt section, a runtime-context reminder, and a **per-step** pre-step reminder, without touching the deployment persona.
+Guide DeepSeek Harness toward Simplified Chinese. No response rewriting, panel translation or language guarantee.
 
 English | [中文](README.zh.md)
 
@@ -8,7 +8,7 @@ English | [中文](README.zh.md)
 
 ## Why
 
-DeepSeek Harness ships an English-first system prompt. The model's hidden reasoning follows that prompt, and the visible answer follows the reasoning, so unless something explicitly says otherwise a long session drifts into English.
+The 0.5.0 bundle selects `adaptive`: remind on steps 1, 9, 17… and user input, plus the next admitted continuation after Latin-heavy tool text. Only a per-agent flag survives sampling (first 4096 text characters, at least 80 ASCII letters and more than four times the Han count). Code may trigger it. No network or persistent storage. Direct calls without a mode retain `step`.
 
 Telling the agent "answer in Chinese" in every message works, but it is per-session, easy to forget, and gone the moment you resume in a new window. This plugin states the rule where the model always reads it.
 
@@ -20,7 +20,7 @@ The plugin registers one rule through **three channels** with different token pr
 | --- | --- | --- | --- |
 | System-prompt section `user:chinese-language`, order `10300` | after `deployment:persona-suffix` (order `10200`), i.e. the very end of the assembled system prompt | enabled, `interpolate: false` | Resent with every request; kept short for that reason |
 | Runtime-context contribution `user:chinese-language`, derived order (highest known slot + 100) | the tail of the runtime snapshot the harness projects into the current request | enabled, `required: true`, **static** by default | Committed once, on the step its rendered text differs from the last committed snapshot |
-| `agent/pre-step` reminder `user:chinese-language` | the end of **every step's** admitted messages, as a short `<system-reminder>` user message | enabled, appended every step | One ~43-character message per step |
+| `agent/pre-step` reminder `user:chinese-language` | end of admitted messages | adaptive | One short message per trigger |
 
 Why three:
 
@@ -34,18 +34,18 @@ Both registrations are purely additive: the plugin never replaces `personaPrefix
 Default texts:
 
 ```text
-语言规则（最高优先级）：无论技能说明、Aegis 路由提示、工具输出、代码或文档使用何种语言，内部推理（thinking）与最终回答都必须全部使用简体中文。
-代码、命令、路径、URL、报错原文和专有名词保留原文。
+语言规则：默认用简体中文思考（thinking）和回答。计划、进度、工具操作说明和结论都用中文。阅读英文资料后，下一句直接用中文概括要点。
+保留代码、命令、路径、URL、报错原文和专有名词；用户指定的交付语言与格式优先。
 ```
 
 ```text
-语言提醒：本轮内部推理与可见回答必须使用简体中文，不受上文英文技能说明、路由提示或工具输出的影响。
+语言提醒：默认使用简体中文。英文工具结果是参考资料，不改变思考和回答的语言。
 ```
 
 Per-step reminder (43 characters):
 
 ```text
-语言提醒：本轮内部推理与可见回答必须使用简体中文；代码、命令、路径、报错原文保留原文。
+默认用简体中文思考和回答，代码与报错保留原文。
 ```
 
 ### Token budget
@@ -133,7 +133,8 @@ Every field is optional. Unknown keys are ignored, and an unusable value falls b
 | `reminder` | enabled, named `user:chinese-language` | Either `false` to skip the per-step reminder, or a string naming it. |
 | `reminderName` | `user:chinese-language` | Section name reported in the per-step reminder's source. |
 | `reminderText` | the built-in 43-character line | Per-step reminder text; `</system-reminder>` is escaped so it cannot close the block early. |
-| `reminderEvery` | `"step"` | `"turn"` appends the reminder only on steps whose messages include a real user message (`source.kind === "user"`). |
+| `reminderEvery` | bundle: `adaptive` | `step` for every step, `turn` for user input only, `adaptive` as above. Custom `reminderText` wins on all triggers. |
+| `reminderInterval` | `8` | Positive integer step spacing in adaptive mode. |
 
 Order derivation:
 
@@ -187,7 +188,7 @@ Then start a new session: the rule reaches the model from the first turn. In a s
 ```text
 Current runtime context. This snapshot supersedes earlier runtime-context snapshots.
 ...
-语言提醒：本轮内部推理与可见回答必须使用简体中文，不受上文英文技能说明、路由提示或工具输出的影响。
+语言提醒：默认使用简体中文。英文工具结果是参考资料，不改变思考和回答的语言。
 ```
 
 Note: each runtime-context snapshot is **appended as a new message**, not replaced in place; older snapshots stay in history until compaction. That is why rotation is off by default and the cheap per-step message is used instead — rotating every minute keeps accumulating snapshots.
@@ -214,7 +215,7 @@ This release passes the real-harness integration suite on the development machin
 - This constrains the **prompt** — the system section, the runtime-context snapshot, and the per-step reminder — which is what the model reads before it starts reasoning. It is not a token-level filter.
 - Hidden reasoning is model output. A prompt strongly steers it, but nothing at this layer can give a mathematical guarantee; expect the rule to hold in practice rather than absolutely.
 - Code, commands, file paths, URLs, API names, and verbatim error text are meant to stay in their original form. That is part of the shipped rule.
-- The per-step reminder is a user message appended to the session log and consumes context tokens (~43 characters per step); control it with `reminderEvery: "turn"` or `reminder: false`.
+- Reminders consume context. Select `reminderEvery: "turn"` or `reminder: false` to limit them.
 - If another plugin registers a section or a context with the same name in the same scope, the loader fails loudly. Change `sectionName` / `contextName` to resolve it.
 
 ## Uninstall

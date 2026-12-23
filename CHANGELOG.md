@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0
+
+- Bundle enables adaptive reminders after Latin-heavy tool output, user input and at eight-step intervals. Direct API retains `step` by default.
+- Deduplicate same-name reminders per decision. Preserve custom wording and technical literals. No translation service or response rewriting.
+
 ## 0.4.0
 
 - **New default channel: a per-step reminder through `agent/pre-step`.**

@@ -159,6 +159,17 @@ suite("real harness: the pre-step reminder is appended through the event bus", a
 	assert.deepEqual(rejected, { kind: "reject" });
 });
 
+suite("real harness: English tool output triggers exactly one adaptive follow-up", async () => {
+	const ctx = await mounted({ reminderEvery: "adaptive" });
+	const agent = {};
+	const step = n => ctx.waterfall("agent/pre-step", { agent, step: n, turn: 1 },
+		async () => ({ kind: "enter", messages: [] }));
+	assert.equal((await step(2)).messages.length, 0);
+	ctx.emit("tools/result", { agent }, { content: [{ type: "text", text: "Read the repository metadata. ".repeat(10) }] });
+	assert.match((await step(3)).messages[0].content[0].text, /英文资料/);
+	assert.equal((await step(4)).messages.length, 0);
+});
+
 suite("real harness: every installed release still mounts every channel", async (t) => {
 	const releases = installedReleases();
 	if (releases.length === 0) {

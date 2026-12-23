@@ -21,8 +21,8 @@
 #   * a per-step reminder: the plugin subscribes to `agent/pre-step` with
 #     `prepend: true`, awaits `next()`, and appends one compact
 #     `<system-reminder>` user message to that step's admitted messages. This
-#     is the channel that keeps the rule next to the live turn on every model
-#     step. Set `reminderEvery: "turn"` to remind only on steps that carry a
+#     bundle uses adaptive reminders. Use "step" for every model step.
+#     Set `reminderEvery: "turn"` to remind only on steps that carry a
 #     real user message, or `reminder: false` to turn it off.
 #
 # To tune the rule, add `config` to the inserted row (or override this row by
@@ -45,3 +45,5 @@
 - insert:
     - id: dsh-chinese-language
       name: dsh-chinese-language
+      config:
+        reminderEvery: adaptive

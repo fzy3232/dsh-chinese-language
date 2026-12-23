@@ -1,15 +1,19 @@
 {
   "name": "dsh-chinese-language",
-  "version": "0.4.0",
-  "description": "DeepSeek Harness plugin: keep agents reasoning and answering in Simplified Chinese. A short system-prompt section, a required static runtime-context reminder, and a compact per-step system-reminder appended through agent/pre-step so the rule stays next to every live turn.",
+  "version": "0.5.0",
+  "description": "Adaptive Simplified Chinese guidance for DeepSeek Harness, with local tool-text sampling and no translation requests.",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
     ".": "./lib/index.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json"
   },
   "files": [
+    "locale",
+    "icon.svg",
     "lib",
     "cordis.patch.yml",
     "README.md",

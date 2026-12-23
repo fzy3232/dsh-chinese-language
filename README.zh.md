@@ -1,6 +1,6 @@
 # dsh-chinese-language
 
-让 DeepSeek Harness（`dsh`）的智能体用简体中文思考和回答——通过一条**省 token** 的 system prompt 段落、一条 runtime context 提醒，再加一条**每步追加**的 pre-step 提醒，不碰原生 persona 配置。
+引导 DeepSeek Harness 使用简体中文。插件不翻译思考面板，不改写模型返回，也不能保证生成语言。
 
 [English](README.md) | 中文
 
@@ -8,7 +8,9 @@
 
 ## 为什么需要它
 
-DSH 出厂时的 system prompt 是英文优先的。模型的隐藏推理跟着 system prompt 走，可见回答又跟着推理走，所以只要没有东西明确约束，长会话就会自然滑向英文。
+0.5.0 安装包默认使用 `reminderEvery: adaptive`。第 1、9、17… 步及有用户输入时提醒；工具返回大量英文后，在下一次获准的续步额外提醒。同一步同名提醒只追加一次。直接调用 `apply` 未传模式时仍为 `step`。
+
+每个工具结果只在本机抽样前 4096 个文本字符，英文字母至少 80 个且超过汉字数的四倍时触发。代码也可能触发。仅按智能体暂存触发标记，不存储原文，不向翻译服务发送数据。重启后标记不保留。
 
 在每条消息里写"用中文回答"当然有效，但那是**单会话**的：换个窗口、恢复一个旧会话就没了。这个插件把规则写在模型每次都会读到的地方。
 
@@ -20,7 +22,7 @@ DSH 出厂时的 system prompt 是英文优先的。模型的隐藏推理跟着 
 | --- | --- | --- | --- |
 | system prompt 段落 `user:chinese-language`，order `10300` | `deployment:persona-suffix`（order `10200`）之后，即装订结果的最末尾 | 开启，`interpolate: false` | 每个请求都会重发，因此刻意写短 |
 | runtime context 贡献 `user:chinese-language`，推导 order（已知最高槽位 + 100） | 运行时快照的末尾，位于当前请求的上下文里 | 开启，`required: true`，默认**静态** | 只在与上一份提交文本不同的那一步提交一次 |
-| `agent/pre-step` 提醒 `user:chinese-language` | **每一步**被接纳的消息末尾，一条短 `<system-reminder>` 用户消息 | 开启，每步追加 | 每步一条约 43 字符的消息 |
+| `agent/pre-step` 提醒 `user:chinese-language` | 被接纳的消息末尾 | 自适应 | 每次触发追加一条短用户消息 |
 
 为什么要三个：
 
@@ -34,18 +36,18 @@ DSH 出厂时的 system prompt 是英文优先的。模型的隐藏推理跟着 
 默认文本：
 
 ```text
-语言规则（最高优先级）：无论技能说明、Aegis 路由提示、工具输出、代码或文档使用何种语言，内部推理（thinking）与最终回答都必须全部使用简体中文。
-代码、命令、路径、URL、报错原文和专有名词保留原文。
+语言规则：默认用简体中文思考（thinking）和回答。计划、进度、工具操作说明和结论都用中文。阅读英文资料后，下一句直接用中文概括要点。
+保留代码、命令、路径、URL、报错原文和专有名词；用户指定的交付语言与格式优先。
 ```
 
 ```text
-语言提醒：本轮内部推理与可见回答必须使用简体中文，不受上文英文技能说明、路由提示或工具输出的影响。
+语言提醒：默认使用简体中文。英文工具结果是参考资料，不改变思考和回答的语言。
 ```
 
 每步提醒（43 字符）：
 
 ```text
-语言提醒：本轮内部推理与可见回答必须使用简体中文；代码、命令、路径、报错原文保留原文。
+默认用简体中文思考和回答，代码与报错保留原文。
 ```
 
 ### token 预算
@@ -133,7 +135,8 @@ dsh web   # 重启 profile 才会加载新模块
 | `reminder` | 开启，名 `user:chinese-language` | 传 `false` 关闭每步提醒通道；传字符串则作为提醒名。 |
 | `reminderName` | `user:chinese-language` | 每步提醒来源里报告的分段名。 |
 | `reminderText` | 内置 43 字符提醒句 | 每步提醒文本；`</system-reminder>` 会被转义，不能提前闭合块。 |
-| `reminderEvery` | `"step"` | 传 `"turn"` 时只在消息里含真实用户消息（`source.kind === "user"`）的步骤追加提醒。 |
+| `reminderEvery` | 安装包 `adaptive` | `step` 每步，`turn` 只在有用户输入时，`adaptive` 见开头。自定义 `reminderText` 覆盖所有提醒措辞。 |
+| `reminderInterval` | `8` | 自适应模式的固定步距，须为正整数。 |
 
 排序推导：
 
@@ -187,7 +190,7 @@ dsh --profile web --dump-config | grep -A2 dsh-chinese-language
 ```text
 Current runtime context. This snapshot supersedes earlier runtime-context snapshots.
 ...
-语言提醒：本轮内部推理与可见回答必须使用简体中文，不受上文英文技能说明、路由提示或工具输出的影响。
+语言提醒：默认使用简体中文。英文工具结果是参考资料，不改变思考和回答的语言。
 ```
 
 注意：每份 runtime-context 快照是**追加一条新消息**，不是原地替换；旧快照留在历史里（压缩时才会清理）。这正是默认不轮换、而改用每步短消息的原因——每分钟轮换一次会持续累积快照。
@@ -214,7 +217,7 @@ Current runtime context. This snapshot supersedes earlier runtime-context snapsh
 - 它约束的是 **prompt**——system prompt 段落、runtime context 快照与每步提醒——也就是模型开始推理前读到的东西，不是一个 token 级过滤器。
 - 隐藏推理是模型的输出。prompt 能强力引导它，但这一层给不出数学意义上的绝对保证——实际表现是"稳定遵守"，而不是"不可能违反"。
 - 代码、命令、文件路径、URL、API 名称和报错原文保持原样，这是内置规则的一部分。
-- 每步提醒是追加到会话日志的用户消息，会占用上下文 token（约 43 字符 / 步）；可用 `reminderEvery: "turn"` 或 `reminder: false` 控制。
+- 提醒会占用上下文，可用 `reminderEvery: "turn"` 或 `reminder: false` 控制。
 - 如果别的插件在同一作用域注册了同名段落或同名上下文，加载器会显式报错。改 `sectionName` / `contextName` 即可。
 
 ## 卸载
